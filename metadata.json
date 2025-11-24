@@ -1,0 +1,5 @@
+{
+  "name": "Flux Organism: Life & Boids",
+  "description": "A hybrid simulation combining continuous Boid flocking physics with a discrete Game of Life cellular automaton. The boids paint the life, and the life guides the boids.",
+  "requestFramePermissions": []
+}

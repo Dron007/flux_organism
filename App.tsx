@@ -1,17 +1,109 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import SimulationCanvas from './components/SimulationCanvas';
 import ControlPanel from './components/ControlPanel';
 import { SimulationConfig, DEFAULT_CONFIG } from './types';
-import { Settings2, RefreshCw, Info, X } from 'lucide-react';
+import { Settings2, RefreshCw, Info, X, Share2, Check } from 'lucide-react';
+
+// --- URL Serialization Helpers ---
+
+const serializeConfig = (cfg: SimulationConfig) => {
+  const params = new URLSearchParams();
+  (Object.keys(cfg) as Array<keyof SimulationConfig>).forEach(key => {
+    params.set(key, cfg[key].toString());
+  });
+  return params.toString();
+};
+
+const deserializeConfig = (): SimulationConfig | null => {
+  if (typeof window === 'undefined') return null;
+  
+  try {
+    // Check if hash exists and has content
+    const hash = window.location.hash;
+    if (!hash || hash.length < 2) return null;
+
+    const params = new URLSearchParams(hash.substring(1)); // remove #
+    const newConfig = { ...DEFAULT_CONFIG };
+    let hasChanges = false;
+
+    (Object.keys(DEFAULT_CONFIG) as Array<keyof SimulationConfig>).forEach(key => {
+      const val = params.get(key);
+      if (val !== null) {
+        const num = parseFloat(val);
+        if (!isNaN(num)) {
+          newConfig[key] = num;
+          hasChanges = true;
+        }
+      }
+    });
+
+    return hasChanges ? newConfig : null;
+  } catch (e) {
+    console.warn("Could not parse URL hash", e);
+    return null;
+  }
+};
 
 export default function App() {
-  const [config, setConfig] = useState<SimulationConfig>(DEFAULT_CONFIG);
+  // Initialize config from URL if present, otherwise default
+  const [config, setConfig] = useState<SimulationConfig>(() => {
+    return deserializeConfig() || DEFAULT_CONFIG;
+  });
+
   const [showControls, setShowControls] = useState(true);
   const [showInfo, setShowInfo] = useState(false);
   const [resetTrigger, setResetTrigger] = useState(0);
+  const [copied, setCopied] = useState(false);
+
+  // Sync Config -> URL Hash (Debounced)
+  useEffect(() => {
+    const timeoutId = setTimeout(() => {
+      const hash = serializeConfig(config);
+      try {
+        // Attempt to use replaceState to avoid cluttering history
+        window.history.replaceState(null, '', '#' + hash);
+      } catch (e) {
+        // Fallback for sandboxed environments (like blob URLs) where replaceState might fail security checks
+        console.warn("History update failed, falling back to hash assignment", e);
+        try {
+           // Basic fallback, might clutter history but prevents crash
+           if (window.location.hash !== '#' + hash) {
+               window.location.hash = hash;
+           }
+        } catch (e2) {
+           console.error("Could not update hash", e2);
+        }
+      }
+    }, 200); // 200ms debounce for smoother slider experience
+
+    return () => clearTimeout(timeoutId);
+  }, [config]);
+
+  // Handle browser back/forward navigation
+  useEffect(() => {
+    const handleHashChange = () => {
+      const urlConfig = deserializeConfig();
+      if (urlConfig) {
+        setConfig(urlConfig);
+      }
+    };
+
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, []);
 
   const handleReset = () => {
     setResetTrigger(prev => prev + 1);
+  };
+
+  const handleShare = () => {
+    const url = window.location.href;
+    navigator.clipboard.writeText(url).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }).catch(err => {
+      console.error("Failed to copy", err);
+    });
   };
 
   return (
@@ -43,6 +135,13 @@ export default function App() {
               title="How it works"
             >
               <Info size={20} />
+            </button>
+            <button
+              onClick={handleShare}
+              className={`p-3 bg-black/40 backdrop-blur-md border border-white/10 rounded-full hover:bg-white/10 hover:border-white/30 transition-all ${copied ? 'text-emerald-400 border-emerald-500/50' : 'text-white/80'}`}
+              title="Copy Link to Clipboard"
+            >
+              {copied ? <Check size={20} /> : <Share2 size={20} />}
             </button>
             <button
               onClick={handleReset}
